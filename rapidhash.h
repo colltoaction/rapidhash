@@ -230,6 +230,21 @@
  }
  #endif
  
+ // Hides v from the optimizer: clang would turn the first mix of a 17+ byte key into slower vector code.
+RAPIDHASH_INLINE uint64_t rapid_opaque(uint64_t v) RAPIDHASH_NOEXCEPT {
+#ifndef _MSC_VER
+  __asm__("" : "+r"(v));
+#endif
+  return v;
+}
+ // Keys over 112 bytes. Not inlined, so that shorter keys don't save and restore the registers its loop needs.
+#ifdef _MSC_VER
+# define RAPIDHASH_NOINLINE static __declspec(noinline)
+#else
+# define RAPIDHASH_NOINLINE static __attribute__((noinline))
+#endif
+RAPIDHASH_NOINLINE uint64_t rapidhash_long(const void *key, size_t len, uint64_t seed, const uint64_t* secret) RAPIDHASH_NOEXCEPT;
+
  /*
   *  rapidhash main function.
   *
@@ -240,12 +255,12 @@
   *
   *  Returns a 64-bit hash.
   */
-RAPIDHASH_INLINE_CONSTEXPR uint64_t rapidhash_internal(const void *key, size_t len, uint64_t seed, const uint64_t* secret) RAPIDHASH_NOEXCEPT {
+RAPIDHASH_INLINE_CONSTEXPR uint64_t rapidhash_body(const void *key, size_t len, uint64_t seed, const uint64_t* secret, const int is_long) RAPIDHASH_NOEXCEPT {
   const uint8_t *p=(const uint8_t *)key;
-  seed ^= rapid_mix(seed ^ secret[2], secret[1]);
+  if (!is_long) seed ^= rapid_mix(seed ^ secret[2], secret[1]);
   uint64_t a=0, b=0;
   size_t i = len;
-  if (_likely_(len <= 16)) {
+  if (_likely_(!is_long && len <= 16)) {
     if (len >= 4) {
       seed ^= len;
       if (len >= 8) {
@@ -263,7 +278,8 @@ RAPIDHASH_INLINE_CONSTEXPR uint64_t rapidhash_internal(const void *key, size_t l
     } else
       a = b = 0;
   } else {
-    if (len > 112) {
+    if (!is_long && _unlikely_(len > 112)) return rapidhash_long(key, len, seed, secret);
+    if (is_long) {
       uint64_t see1 = seed, see2 = seed;
       uint64_t see3 = seed, see4 = seed;
       uint64_t see5 = seed, see6 = seed;
@@ -317,6 +333,7 @@ RAPIDHASH_INLINE_CONSTEXPR uint64_t rapidhash_internal(const void *key, size_t l
       see2 ^= see4;
       seed ^= see2;
     }
+    seed = rapid_opaque(seed);
     if (i > 16) {
       seed = rapid_mix(rapid_read64(p) ^ secret[2], rapid_read64(p + 8) ^ seed);
       if (i > 32) {
@@ -336,12 +353,19 @@ RAPIDHASH_INLINE_CONSTEXPR uint64_t rapidhash_internal(const void *key, size_t l
       }
     }
     a=rapid_read64(p+i-16) ^ i;  b=rapid_read64(p+i-8);
+    // The end is written out here too: jumping back to the shared one costs time.
+    a ^= secret[1];
+    b ^= seed;
+    rapid_mum(&a, &b);
+    return rapid_mix(a ^ secret[7], b ^ secret[1] ^ i);
   }
   a ^= secret[1];
   b ^= seed;
   rapid_mum(&a, &b);
   return rapid_mix(a ^ secret[7], b ^ secret[1] ^ i);
 }
+RAPIDHASH_NOINLINE uint64_t rapidhash_long(const void *key, size_t len, uint64_t seed, const uint64_t* secret) RAPIDHASH_NOEXCEPT { return rapidhash_body(key, len, seed, secret, 1); }
+RAPIDHASH_INLINE_CONSTEXPR uint64_t rapidhash_internal(const void *key, size_t len, uint64_t seed, const uint64_t* secret) RAPIDHASH_NOEXCEPT { return rapidhash_body(key, len, seed, secret, 0); }
 
  /*
   *  rapidhashMicro main function.
