@@ -14,7 +14,7 @@ python3 draw.py . build/data     # needs matplotlib, draws the charts and prints
 
 `run.sh` links each pair at four memory offsets (0, 16, 32 and 48 bytes past a 64-byte boundary), because code placement alone moves some results by more than 10%. The charts use the average of the four.
 
-The laptop results are typed into `draw.py`. They come from a separate test program that isn't here, linked at the same four offsets.
+`data/laptop.txt` has the laptop results. They come from a separate test program that isn't here, linked at the same four offsets.
 
 Data columns, in ns per hash:
 
